@@ -1,0 +1,9 @@
+test.*
+
+.DS_Store
+
+__pycache__/
+
+*.json
+*.o
+cme_decoder
