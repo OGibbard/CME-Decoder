@@ -1,18 +1,31 @@
 #ifndef DECODE_FUNCTIONS_HPP
 #define DECODE_FUNCTIONS_HPP
 
-#include "json.hpp"
+#include "order_book.hpp"
 #include <cstdint>
+#include <string>
 
-using json = nlohmann::json;
+struct PacketHeader {
+    int num = 0;
+    size_t length = 0;
+    uint32_t msg_seq_num = 0;
+    std::string sending_time;
+    uint16_t msg_size = 0;
+    uint16_t block_length = 0;
+    uint16_t template_ID = 0;
+    uint16_t schema_id = 0;
+    uint16_t version = 0;
+};
 
-json decode30(const uint8_t* message, size_t length);
-json decode37(const uint8_t* message, size_t length);
-json decode46(const uint8_t* message, size_t length);
-json decode47(const uint8_t* message, size_t length);
-json decode48(const uint8_t* message, size_t length);
-json decode49(const uint8_t* message, size_t length);
-json decode50(const uint8_t* message, size_t length);
-json decode51(const uint8_t* message, size_t length);
+void decode_label(std::string& packet, bool& first, const PacketHeader& header, const char* message_type);
+void decode30(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode37(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode46(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message, BookMsg& book);
+void decode47(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode48(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode49(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode50(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode51(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message);
+void decode52(std::string& packet, bool& first, const PacketHeader& header, const uint8_t* message, BookMsg& book);
 
-#endif // DECODE_FUNCTIONS_HPP
+#endif

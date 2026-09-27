@@ -1,32 +1,67 @@
 # CME Decoder
 
-A small CME MDP 3.0 / Simple Binary Encoding decoder for offline packet captures.
+Offline CME MDP 3.0 (SBE) decoder for Ethernet/IP/UDP PCAPs. The C++ tool
+(`libpcap`) is the main path; a `dpkt` Python prototype remains as a readable
+reference. Not affiliated with CME Group.
 
-The main implementation is the C++ decoder in `CME_Decoding.cpp`. It reads an
-Ethernet/IP/UDP PCAP file with `libpcap`, strips the network headers, decodes
-the CME packet and message headers, and writes one JSON object per decoded UDP
-payload to `output_dpkt_cpp.json`.
+```sh
+brew install libpcap   # or: apt install libpcap-dev
+make
+./cme_decoder path/to/input.pcap
+```
 
-The Python files are kept as readable prototype/reference implementations. The
-C++ path is the faster and more complete command-line workflow.
+Decoded messages go to `decoded.json`. The market-by-price book goes to
+`order_book.json`. A progress bar is printed while decoding.
+
+```sh
+./cme_decoder capture.pcap 100000
+./cme_decoder capture.pcap -o decoded.json -b order_book.json
+```
+
+To start the book from the published snapshot, pass the channel's snapshot
+PCAP. CME names the incremental feed `IA` and the market-by-price snapshot
+`SA`. Decompress `.zst` files first.
+
+```sh
+zstd -d -o 315SA.pcap CMEGlobex.FXOptions.315SA-20221003.163000_CT.5min.AUR.pcap.zst
+./cme_decoder CMEGlobex.FXOptions.315IA-20221004.AUR.pcap --snapshot 315SA.pcap
+```
+
+The decoder keeps the first snapshot cycle (`SnapshotFullRefresh52`). Each
+instrument is written once, with the bid and offer ladder CME was publishing
+and `MsgSeqNum` set to that snapshot's `LastMsgSeqNumProcessed`. Template 46
+updates at or before that sequence are ignored. Later updates are applied on
+top. Instruments missing from the snapshot still start from the incremental
+feed alone. `SA` and `SB` are the two snapshot feeds; `SAMBO` and `SBMBO` are
+market-by-order and are not used for this book.
+
+## Requirements
+
+**C++:** C++17 compiler, `make`, `libpcap`. `curl` only if `json.hpp` must be downloaded.
+
+```sh
+# macOS
+brew install libpcap && make
+
+# Debian/Ubuntu
+sudo apt-get install build-essential libpcap-dev curl && make
+```
+
+**Python (optional):** edit `config.py` (`crude_file`), then:
+
+```sh
+python3 -m pip install dpkt tqdm pytz numpy
+python3 CME_Decoding_dpkt.py
+```
+
+Writes `decoded.json` and `order_book.json`, the same files as the C++ decoder.
 
 ## What It Decodes
 
-Every decoded row includes the packet-level fields:
+Every row includes: `Num`, `TextLength`, `MsgSeqNum`, `SendingTime`, `MsgSize`,
+`BlockLength`, `TemplateID`, `SchemaID`, `Version`, `MessageType`.
 
-- `Num`
-- `TextLength`
-- `MsgSeqNum`
-- `SendingTime`
-- `MsgSize`
-- `BlockLength`
-- `TemplateID`
-- `SchemaID`
-- `Version`
-- `MessageType`
-
-The decoder currently extracts detailed fields for these incremental market data
-templates:
+Full field decoders:
 
 | Template ID | Message type |
 | --- | --- |
@@ -38,232 +73,70 @@ templates:
 | `49` | `MDIncrementalRefreshDailyStatistics49` |
 | `50` | `MDIncrementalRefreshLimitsBanding50` |
 | `51` | `MDIncrementalRefreshSessionStatistics51` |
+| `52` | `SnapshotFullRefresh52` |
 
-The dispatcher also recognises template IDs `4`, `12`, `15`, `16`, `39`, and
-`52` through `69`, but most of those are currently labelled only by
-`MessageType` and do not yet have full field-level decoders.
+IDs `4`, `12`, `15`, `16`, `39`, and `53`–`69` are labelled by `MessageType` only.
 
 ## Repository Layout
 
 | File | Purpose |
 | --- | --- |
-| `CME_Decoding.cpp` | C++ entry point. Opens a PCAP, extracts UDP payloads, dispatches by CME template ID, and writes JSONL output. |
-| `decode_functions.cpp` / `decode_functions.hpp` | Field decoders for supported CME templates. |
-| `useful.cpp` / `useful.hpp` | Shared lookup tables and timestamp formatting helpers. |
-| `templates_FixBinary.xml` | CME SBE template reference used while building the decoders. |
-| `Makefile` | Builds the C++ executable. Downloads `json.hpp` if it is missing. |
-| `CME_Decoding.py` | Original PyShark-based prototype. |
-| `CME_Decoding_dpkt.py` | `dpkt`-based Python prototype. |
-| `order_book.cpp` / `order_book.hpp` | C++ market-by-price order book for template `46` updates. |
-| `order_book.py` | Python market-by-price order book for template `46` updates. |
-| `decode_functions.py`, `useful.py` | Python reference decoders and helpers. |
-| `json.hpp` | Vendored `nlohmann/json` single-header dependency. |
-| `config.py` | Python PCAP path (`crude_file`). Edit before running the prototypes. |
-| `LICENSE` | MIT license. |
-
-## Requirements
-
-### C++ Decoder
-
-- A C++17 compiler, such as `g++` or `clang++`
-- `make`
-- `libpcap`
-- `curl`, only needed if `json.hpp` has to be downloaded by the Makefile
-
-On macOS:
-
-```sh
-brew install libpcap
-make
-```
-
-On Debian/Ubuntu:
-
-```sh
-sudo apt-get update
-sudo apt-get install build-essential libpcap-dev curl
-make
-```
-
-### Python Prototypes
-
-The Python scripts are optional. Edit `config.py` so `crude_file` points at
-your PCAP capture before running them.
-
-Typical dependencies:
-
-```sh
-python3 -m pip install dpkt pyshark tqdm pytz numpy
-```
-
-`pyshark` also requires a working Wireshark/TShark installation.
-
-Run the `dpkt` prototype:
-
-```sh
-python3 CME_Decoding_dpkt.py
-```
-
-It writes decoded messages to `output_dpkt.json` and book snapshots to
-`order_book_python_dpkt.json`.
-
-Run the PyShark prototype:
-
-```sh
-python3 CME_Decoding.py
-```
-
-It writes decoded messages to `output.json` and book snapshots to
-`order_book_python.json`.
-
-## Build
-
-Build the C++ executable:
-
-```sh
-make
-```
-
-This produces:
-
-```text
-cme_decoder
-```
-
-Clean build artifacts:
-
-```sh
-make clean
-```
-
-## Usage
-
-Run the decoder against an offline PCAP:
-
-```sh
-./cme_decoder path/to/input.pcap
-```
-
-Limit the number of decoded packets:
-
-```sh
-./cme_decoder path/to/input.pcap 100000
-```
-
-The executable writes newline-delimited JSON to:
-
-```text
-output_dpkt_cpp.json
-```
-
-It also maintains a market-by-price order book from template `46`
-(`MDIncrementalRefreshBook46`) updates and writes top-of-book snapshots to:
-
-```text
-order_book_cpp.json
-```
-
-It also prints progress every 10,000 processed UDP packets.
+| `CME_Decoding.cpp` | C++ entry: PCAP → UDP payload → template dispatch → JSONL |
+| `decode_functions.cpp` / `.hpp` | Field decoders for supported templates |
+| `useful.cpp` / `.hpp` | Lookups, `readLE`, timestamps |
+| `order_book.cpp` / `.hpp` | Market-by-price book, seeded from template `52` and updated from template `46` |
+| `templates_FixBinary.xml` | CME SBE template reference |
+| `Makefile` | Builds `cme_decoder` (fetches `json.hpp` if missing) |
+| `CME_Decoding_dpkt.py` | Python reference decoder |
+| `decode_functions.py`, `useful.py`, `order_book.py` | Python helpers |
+| `config.py` | PCAP path for the Python script |
+| `json.hpp` | Vendored nlohmann/json |
+| `LICENSE` | MIT |
 
 ## Output Example
-
-Each line is one decoded payload:
 
 ```json
 {"Num":0,"TextLength":120,"MsgSeqNum":12345,"SendingTime":"2024-01-01 09:30:00.123456","MsgSize":60,"BlockLength":32,"TemplateID":46,"SchemaID":1,"Version":9,"MessageType":"MDIncrementalRefreshBook46","TransactTime":"2024-01-01 09:30:00.123456","EndOfEvent":true,"NoMDEntries":1,"MDEntries":[{"MDEntryPx":4750.25,"MDEntrySize":10,"SecurityID":123456,"RptSeq":100,"NumberOfOrders":2,"MDPriceLevel":1,"MDUpdateAction":"New","MDEntryType":"Bid","TradeableSize":10}],"NoOrderIDEntries":0,"OrderIDEntries":[]}
 ```
 
-The exact fields depend on `TemplateID`. Repeating groups are emitted as JSON
-arrays such as `MDEntries`, `Entries`, and `OrderIDEntries`.
-
-## Order Book Output
-
-`order_book_cpp.json` contains one snapshot for each `SecurityID` touched by a
-template `46` packet. Each snapshot includes the source packet metadata and the
-current bid/offer levels known to the decoder:
+Order-book snapshots (`order_book.json`) look like:
 
 ```json
 {"Num":0,"MsgSeqNum":12345,"SendingTime":"2024-01-01 09:30:00.123456","TransactTime":"2024-01-01 09:30:00.123456","SecurityID":123456,"Bids":[{"Level":1,"MDEntryPx":4750.25,"MDEntrySize":10,"NumberOfOrders":2,"TradeableSize":10}],"Offers":[]}
 ```
 
-The book applies CME level actions as follows:
+Incremental actions: `New`, `Change`/`Overlay`, `Delete`, `DeleteThru`, `DeleteFrom`, `BookReset`.
 
-- `New` inserts a level and shifts worse levels away from the touch.
-- `Change` and `Overlay` replace the specified level.
-- `Delete` removes one level and shifts worse levels toward the touch.
-- `DeleteThru` removes levels from the touch through the specified level.
-- `DeleteFrom` removes the specified level and all worse levels.
-- `BookReset` clears both sides for that `SecurityID`.
-
-The Python order book uses the same snapshot shape. The dpkt script writes
-`order_book_python_dpkt.json`; the PyShark script writes
-`order_book_python.json`.
-
-## Assumptions
-
-- Input captures are Ethernet frames containing IPv4 UDP packets.
-- The UDP payload begins with the CME MDP packet header followed by a single
-  message header/body in the format currently handled by the decoder.
-- Numeric fields are little-endian.
-- Price mantissas are scaled by `1_000_000_000`.
-- CME null sentinel values are emitted as JSON `null`.
-- C++ timestamps are formatted using the machine's local timezone.
+With `--snapshot`, the first lines of `order_book.json` are the published book.
+`MsgSeqNum` on those lines is `LastMsgSeqNumProcessed` from the snapshot, so it
+lines up with the incremental feed.
 
 ## Working With The Data
 
-Because the output is JSONL, it works well with tools such as `jq`, Python,
-DuckDB, or pandas.
-
-Show message type counts:
-
 ```sh
-jq -r '.MessageType' output_dpkt_cpp.json | sort | uniq -c | sort -nr
+jq -r '.MessageType' decoded.json | sort | uniq -c | sort -nr
+jq 'select(.TemplateID == 46)' decoded.json | head
 ```
-
-Inspect one template:
-
-```sh
-jq 'select(.TemplateID == 46)' output_dpkt_cpp.json | head
-```
-
-Load in Python:
 
 ```python
 import pandas as pd
-
-df = pd.read_json("output_dpkt_cpp.json", lines=True)
+df = pd.read_json("decoded.json", lines=True)
 print(df["MessageType"].value_counts())
-```
-
-Load order book snapshots:
-
-```python
-books = pd.read_json("order_book_cpp.json", lines=True)
-print(books[["MsgSeqNum", "SecurityID", "Bids", "Offers"]].tail())
 ```
 
 ## Development Notes
 
-To add support for another template:
+1. Find the layout in `templates_FixBinary.xml`.
+2. Declare/implement the decoder in `decode_functions.hpp` / `.cpp`.
+3. Add a `case` in `decode_packet` (`CME_Decoding.cpp`).
+4. `make`
 
-1. Find the template layout in `templates_FixBinary.xml`.
-2. Add a decoder function declaration to `decode_functions.hpp`.
-3. Implement the decoder in `decode_functions.cpp`.
-4. Add a `case` in `decode_packet` in `CME_Decoding.cpp`.
-5. Rebuild with `make`.
+## Assumptions & Limitations
 
-Keep the JSON field names close to the CME field names. That makes the output
-easy to compare with the SBE template and with packet captures in Wireshark.
-
-## Current Limitations
-
-- The C++ decoder always writes to `output_dpkt_cpp.json`; the output path is
-  not currently configurable from the command line.
-- Some recognised templates are not fully decoded yet.
-- The parser assumes a straightforward Ethernet/IP/UDP PCAP structure and does
-  not currently handle VLAN tags, IPv6, TCP recovery streams, or non-Ethernet
-  link types.
-- Bounds checking inside individual template decoders is minimal. Use trusted
-  captures or add validation before decoding malformed/untrusted data.
-- The order book currently uses market-by-price template `46` updates. It does
-  not yet build market-by-order state from template `47`.
+- Ethernet + IPv4 + UDP only (no VLAN/IPv6/TCP recovery).
+- Little-endian numerics; prices scaled by `1e9`; CME nulls → JSON `null`.
+- Timestamps use the local timezone.
+- Default output paths are `decoded.json` and `order_book.json` (`-o` / `-b` to change them).
+- Minimal bounds checking — use trusted captures.
+- Without `--snapshot`, the book is built only from template `46` deltas. A capture that starts mid-session does not contain the earlier levels those deltas refer to.
+- The book is the published market-by-price ladder, not market-by-order (`47` / `SAMBO`). Each side is kept to the published depth (3 on this FX options channel, raised if a deeper `MDPriceLevel` arrives). A new level that shifts the book drops the price past that depth. A price already on that side is replaced, not inserted again.

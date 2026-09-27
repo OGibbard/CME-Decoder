@@ -461,3 +461,53 @@ def decode51(message):
         cursor += 48
     
     return result
+
+def decode52(message):
+    result = {}
+    result['LastMsgSeqNumProcessed'] = int.from_bytes(bytes.fromhex(message[0:8]), "little")
+    result['TotNumReports'] = int.from_bytes(bytes.fromhex(message[8:16]), "little")
+    result['SecurityID'] = int.from_bytes(bytes.fromhex(message[16:24]), "little", signed=True)
+    result['RptSeq'] = int.from_bytes(bytes.fromhex(message[24:32]), "little")
+    _, result['TransactTime'] = datetimeFromNano(int.from_bytes(bytes.fromhex(message[32:48]), "little"))
+    _, result['LastUpdateTime'] = datetimeFromNano(int.from_bytes(bytes.fromhex(message[48:64]), "little"))
+    result['TradeDate'] = int.from_bytes(bytes.fromhex(message[64:68]), "little")
+    result['MDSecurityTradingStatus'] = int.from_bytes(bytes.fromhex(message[68:70]), "little")
+
+    null64 = 9223372036854775807
+    high_lim = int.from_bytes(bytes.fromhex(message[70:86]), "little", signed=True)
+    result['HighLimitPrice'] = high_lim / 1_000_000_000.0 if high_lim != null64 else None
+    low_lim = int.from_bytes(bytes.fromhex(message[86:102]), "little", signed=True)
+    result['LowLimitPrice'] = low_lim / 1_000_000_000.0 if low_lim != null64 else None
+    max_price_var = int.from_bytes(bytes.fromhex(message[102:118]), "little", signed=True)
+    result['MaxPriceVariation'] = max_price_var / 1_000_000_000.0 if max_price_var != null64 else None
+
+    result['MDEntriesBlockLength'] = int.from_bytes(bytes.fromhex(message[118:122]), "little")
+    num_md_entries = int.from_bytes(bytes.fromhex(message[122:124]), "little")
+    result['NoMDEntries'] = num_md_entries
+    result['MDEntries'] = []
+
+    cursor = 124
+    block_size = 44
+    for _ in range(num_md_entries):
+        current_entry = {}
+        entry_data = message[cursor:cursor + block_size]
+
+        px = int.from_bytes(bytes.fromhex(entry_data[0:16]), "little", signed=True)
+        current_entry['MDEntryPx'] = px / 1_000_000_000.0 if px != null64 else None
+
+        size = int.from_bytes(bytes.fromhex(entry_data[16:24]), "little", signed=True)
+        current_entry['MDEntrySize'] = size if size != 2147483647 else None
+
+        num_orders = int.from_bytes(bytes.fromhex(entry_data[24:32]), "little", signed=True)
+        current_entry['NumberOfOrders'] = num_orders if num_orders != 2147483647 else None
+
+        price_level = int.from_bytes(bytes.fromhex(entry_data[32:34]), "little")
+        current_entry['MDPriceLevel'] = price_level if price_level != 127 else None
+
+        type_char = bytes.fromhex(entry_data[42:44]).decode('ascii', errors='replace')
+        current_entry['MDEntryType'] = MDEntryType.get(type_char, "Unknown")
+
+        result['MDEntries'].append(current_entry)
+        cursor += block_size
+
+    return result

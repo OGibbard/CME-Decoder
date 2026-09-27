@@ -1,3 +1,4 @@
+"""Python reference decoder using dpkt. Prefer the C++ cme_decoder for batch runs."""
 import dpkt
 from tqdm import tqdm
 from useful import print_dict, datetimeFromNano
@@ -7,6 +8,8 @@ import config
 from decode_functions import *
 from order_book import OrderBook
 import json
+
+num_packets = 100000
 
 templates = [4,12,15,16,30,37,39,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69]
 
@@ -72,6 +75,7 @@ def decode_packet(k, hex_payload):
             current_message.update(decode51(message))
         case 52:
             current_message['MessageType'] = "SnapshotFullRefresh52"
+            current_message.update(decode52(message))
         case 53:
             current_message['MessageType'] = "SnapshotFullRefreshOrderBook53"
         case 54:
@@ -122,13 +126,13 @@ templates_counter=[]
 if __name__ == "__main__":
     order_book = OrderBook()
     
-    with open("output_dpkt.json", "w") as file, open("order_book_python_dpkt.json", "w") as book_file, open(config.crude_file, 'rb') as f:
+    with open("decoded.json", "w") as file, open("order_book.json", "w") as book_file, open(config.crude_file, 'rb') as f:
         pcap = dpkt.pcap.Reader(f)
         
         # tqdm(pcap) doesn't know total length easily without iterating, but we can wrap it
         k = 0
         for ts, buf in tqdm(pcap):
-            if k > 1000000: break
+            if k > num_packets: break
             
             payload = dpkt.ethernet.Ethernet(buf).data.data.data.hex()
             

@@ -3,7 +3,7 @@ CXXFLAGS = -O3 -std=c++17 -Wall -Wextra
 LDFLAGS = -lpcap
 
 TARGET = cme_decoder
-SRCS = CME_Decoding.cpp decode_functions.cpp useful.cpp order_book.cpp
+SRCS = CME_Decoding.cpp decode_functions.cpp useful.cpp order_book.cpp json_write.cpp
 OBJS = $(SRCS:.cpp=.o)
 
 all: json.hpp $(TARGET)
